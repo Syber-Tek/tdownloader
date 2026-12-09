@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { normalizeTelegramPhone } from './src/phone.js';
+import { getTelegramDocumentFilename, getTelegramDocumentType } from './src/telegram-media.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -204,6 +205,13 @@ ipcMain.handle('db:getFiles', (_, channelId) => {
   return db
     .prepare('SELECT * FROM files WHERE channel_id = ? ORDER BY filename COLLATE NOCASE')
     .all(channelId);
+});
+ipcMain.handle('db:clearFiles', (_, channelId) => {
+  const id = Number(channelId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Choose a valid channel before clearing its file list');
+  if (downloadRunning) throw new Error('Stop the active download queue before clearing the file list');
+  const result = db.prepare('DELETE FROM files WHERE channel_id = ?').run(id);
+  return { ok: true, deleted: result.changes };
 });
 ipcMain.handle('db:getStats', (_, channelId) => {
   const rows = db
@@ -403,10 +411,19 @@ function notifyDownloadState(error) {
 
 ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
   if (!client) throw new Error('Telegram client not connected');
+  const allowedTypes = new Set(['video', 'document', 'photo']);
+  const wanted = new Set(
+    Array.isArray(fileTypes)
+      ? fileTypes.filter((type) => allowedTypes.has(type))
+      : ['video', 'document', 'photo']
+  );
+  if (wanted.size === 0) throw new Error('Select at least one file type in Settings before scanning');
   const entity = await client.getEntity(channel);
-  const channelId = ensureChannelId({ title: entity.title || channel, username: channel });
+  const channelRef = String(channel).trim();
+  const channelId = ensureChannelId({ title: entity.title || channelRef, username: channelRef });
+  store.set('lastChannel', channelRef);
+  store.set('lastChannelId', channelId);
 
-  const wanted = new Set(fileTypes || ['video', 'document', 'photo']);
   let count = 0;
 
   for await (const message of client.iterMessages(entity)) {
@@ -433,17 +450,11 @@ ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
     } else if (message.document) {
       const doc = message.document;
       const mimeType = doc.mime_type || '';
-      const isVideo =
-        mimeType.startsWith('video/') ||
-        (doc.attributes && doc.attributes.some((a) => a.constructor && a.constructor.name === 'DocumentAttributeVideo'));
-      const isAudio = mimeType.startsWith('audio/');
-      if (isVideo && !wanted.has('video')) continue;
-      if (isAudio) continue; // skip audio unless you want it
-      if (!isVideo && !wanted.has('document')) continue;
-      type = isVideo ? 'video' : 'document';
+      type = getTelegramDocumentType(doc);
+      if (type === 'audio' || !wanted.has(type)) continue;
       size = Number(doc.size) || 0;
       mime = mimeType;
-      fileName = doc.file_name || `file_${message.id}`;
+      fileName = getTelegramDocumentFilename(doc, `file_${message.id}`);
     } else {
       continue;
     }
@@ -459,9 +470,7 @@ ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
     count++;
   }
 
-  store.set('lastChannel', channel);
-  store.set('lastChannelId', channelId);
-  return { ok: true, channelId, found: count };
+  return { ok: true, channelId, channel: channelRef, title: entity.title || channelRef, found: count };
 });
 
 function sanitizeFilename(name) {

@@ -14,13 +14,14 @@ const views = {
   main: document.getElementById('view-main'),
   settings: document.getElementById('view-settings'),
 };
+const workspaceHeader = document.querySelector('.workspace > .app-header');
+const workspaceContent = document.querySelector('.workspace > .workspace-content');
 const btnConnect = document.getElementById('btnConnect');
 const btnLogin = document.getElementById('btnLogin');
 const btnResend = document.getElementById('btnResend');
 const btnDisconnect = document.getElementById('btnDisconnect');
 const btnSettings = document.getElementById('btnSettings');
 const btnThemeToggle = document.getElementById('btnThemeToggle');
-const btnBackToMain = document.getElementById('btnBackToMain');
 const btnSaveSettings = document.getElementById('btnSaveSettings');
 const btnTestConnection = document.getElementById('btnTestConnection');
 const settingsStatus = document.getElementById('settingsStatus');
@@ -42,12 +43,11 @@ const loginError = document.getElementById('loginError');
 const channelInput = document.getElementById('channelInput');
 const btnScan = document.getElementById('btnScan');
 const scanStatus = document.getElementById('scanStatus');
-const folderInput = document.getElementById('folderInput');
-const btnBrowse = document.getElementById('btnBrowse');
 const btnSelectAll = document.getElementById('btnSelectAll');
 const btnSelectNone = document.getElementById('btnSelectNone');
 const btnInvert = document.getElementById('btnInvert');
 const btnRetryFailed = document.getElementById('btnRetryFailed');
+const btnClearFiles = document.getElementById('btnClearFiles');
 const filterInput = document.getElementById('filterInput');
 const selectedCount = document.getElementById('selectedCount');
 const statusLine = document.getElementById('statusLine');
@@ -65,6 +65,12 @@ const sidebarDownloadingCount = document.getElementById('sidebarDownloadingCount
 const sidebarCompletedCount = document.getElementById('sidebarCompletedCount');
 const sidebarFailedCount = document.getElementById('sidebarFailedCount');
 const selectVisibleFiles = document.getElementById('selectVisibleFiles');
+const filePagination = document.getElementById('filePagination');
+const paginationSummary = document.getElementById('paginationSummary');
+const paginationPrevious = document.getElementById('paginationPrevious');
+const paginationNext = document.getElementById('paginationNext');
+const paginationPages = document.getElementById('paginationPages');
+const toastRegion = document.getElementById('toastRegion');
 
 // download controls
 const btnStart = document.getElementById('btnStart');
@@ -94,13 +100,15 @@ const sRetries = document.getElementById('sRetries');
 const sTypeVideo = document.getElementById('sTypeVideo');
 const sTypeDocument = document.getElementById('sTypeDocument');
 const sTypePhoto = document.getElementById('sTypePhoto');
-const sTheme = document.getElementById('sTheme');
+const themeOptions = document.querySelectorAll('input[name="themeMode"]');
 
 // stats
 const statFound = document.getElementById('statFound');
 const statSelected = document.getElementById('statSelected');
 const statDownloaded = document.getElementById('statDownloaded');
 const statFailed = document.getElementById('statFailed');
+const statFailedChange = document.getElementById('statFailedChange');
+const statFailedSub = document.getElementById('statFailedSub');
 const statRemaining = document.getElementById('statRemaining');
 const statBytes = document.getElementById('statBytes');
 
@@ -115,6 +123,8 @@ let downloadBatchIds = [];
 let themeMode = 'dark';
 let sortColumn = 'status';
 let sortAsc = true;
+let currentPage = 1;
+const pageSize = 10;
 
 // ---------- theme (mirrors church-presenter) ----------
 function applyTheme(mode) {
@@ -124,7 +134,7 @@ function applyTheme(mode) {
     : mode;
   document.documentElement.setAttribute('data-theme', effective);
   localStorage.setItem('tdownloader_theme', mode);
-  sTheme.value = mode;
+  themeOptions.forEach((option) => { option.checked = option.value === mode; });
   const label = effective === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
   btnThemeToggle.setAttribute('aria-label', label);
   btnThemeToggle.title = label;
@@ -154,8 +164,20 @@ async function initTheme() {
 
 // ---------- navigation ----------
 function show(viewName) {
-  Object.values(views).forEach((v) => v.classList.add('hidden'));
-  views[viewName].classList.remove('hidden');
+  const isSettings = viewName === 'settings';
+  Object.values(views).forEach((view) => view.classList.add('hidden'));
+  if (isSettings) {
+    views.main.classList.remove('hidden');
+    views.settings.classList.remove('hidden');
+  } else {
+    views[viewName].classList.remove('hidden');
+  }
+  workspaceHeader.classList.toggle('hidden', isSettings);
+  workspaceContent.classList.toggle('hidden', isSettings);
+  btnSettings.classList.toggle('active', isSettings);
+  if (isSettings) btnSettings.setAttribute('aria-current', 'page');
+  else btnSettings.removeAttribute('aria-current');
+
   if (viewName === 'main') {
     renderTable();
     updateStats();
@@ -182,6 +204,32 @@ function log(text) {
   logView.prepend(entry);
 }
 
+function showToast(message, type = 'success') {
+  const toast = document.createElement('div');
+  toast.className = `toast-message toast-${type}`;
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+
+  const indicator = document.createElement('span');
+  indicator.className = 'toast-indicator';
+  indicator.setAttribute('aria-hidden', 'true');
+  indicator.textContent = type === 'error' ? '!' : '✓';
+
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  text.textContent = message;
+
+  const dismiss = document.createElement('button');
+  dismiss.className = 'toast-dismiss';
+  dismiss.type = 'button';
+  dismiss.setAttribute('aria-label', 'Dismiss notification');
+  dismiss.textContent = '×';
+  dismiss.addEventListener('click', () => toast.remove());
+
+  toast.append(indicator, text, dismiss);
+  toastRegion.appendChild(toast);
+  window.setTimeout(() => toast.remove(), 4500);
+}
+
 // ---------- settings ----------
 async function loadSettings() {
   try {
@@ -189,7 +237,6 @@ async function loadSettings() {
     iApiId.value = s.apiId || '';
     iApiHash.value = s.apiHash || '';
     iPhone.value = s.phone || '';
-    folderInput.value = s.downloadFolder || '';
     sFolder.value = s.downloadFolder || '';
     sApiId.value = s.apiId || '';
     sApiHash.value = s.apiHash || '';
@@ -217,7 +264,13 @@ async function saveSettings() {
   await api.setSetting('retries', sRetries.value);
   await api.setSetting('fileTypes', fileTypes.join(','));
   await api.setSetting('downloadFolder', sFolder.value);
+  const allowedTypes = new Set(fileTypes);
+  files = files.filter((file) => allowedTypes.has(file.file_type));
+  selected = new Set([...selected].filter((id) => files.some((file) => file.message_id === id)));
+  renderTable();
+  updateStats();
   settingsStatus.textContent = 'Settings saved.';
+  showToast('Settings saved.');
   setTimeout(() => { settingsStatus.textContent = ''; }, 2000);
 }
 
@@ -322,8 +375,14 @@ btnDisconnect.addEventListener('click', async () => {
 
 // ---------- settings view wiring ----------
 btnSettings.addEventListener('click', () => { loadSettings(); show('settings'); });
-btnBackToMain.addEventListener('click', () => show('main'));
-btnSaveSettings.addEventListener('click', saveSettings);
+btnSaveSettings.addEventListener('click', async () => {
+  try {
+    await saveSettings();
+  } catch (error) {
+    settingsStatus.textContent = `Could not save settings: ${error.message}`;
+    showToast(`Could not save settings: ${error.message}`, 'error');
+  }
+});
 sBtnBrowse.addEventListener('click', async () => {
   const folder = await api.selectFolder();
   if (folder) sFolder.value = folder;
@@ -339,10 +398,17 @@ btnTestConnection.addEventListener('click', async () => {
   }
 });
 
-// Theme select
-sTheme.addEventListener('change', async () => {
-  await api.setTheme(sTheme.value);
-  applyTheme(sTheme.value);
+themeOptions.forEach((option) => {
+  option.addEventListener('change', async () => {
+    if (!option.checked) return;
+    try {
+      await api.setTheme(option.value);
+      applyTheme(option.value);
+    } catch (error) {
+      log(`Could not update appearance: ${error.message}`);
+      showToast(`Could not update appearance: ${error.message}`, 'error');
+    }
+  });
 });
 
 // Global dark / light toggle button
@@ -353,12 +419,6 @@ btnThemeToggle.addEventListener('click', async () => {
   applyTheme(next);
 });
 
-// ---------- folder browse (main view) ----------
-btnBrowse.addEventListener('click', async () => {
-  const folder = await api.selectFolder();
-  if (folder) folderInput.value = folder;
-});
-
 // ---------- scan ----------
 btnScan.addEventListener('click', async () => {
   const channel = channelInput.value.trim();
@@ -367,55 +427,71 @@ btnScan.addEventListener('click', async () => {
   if (sTypeVideo.checked) fileTypes.push('video');
   if (sTypeDocument.checked) fileTypes.push('document');
   if (sTypePhoto.checked) fileTypes.push('photo');
+  if (fileTypes.length === 0) {
+    showToast('Select at least one file type in Settings before scanning.', 'error');
+    return;
+  }
 
   btnScan.disabled = true;
   scanStatus.textContent = 'Scanning…';
   try {
+    await api.setSetting('fileTypes', fileTypes.join(','));
     const res = await api.scan({ channel, fileTypes });
     channelId = res.channelId;
-    files = await api.getFiles(channelId);
+    channelInput.value = res.channel || channel;
+    files = (await api.getFiles(channelId)).filter((file) => fileTypes.includes(file.file_type));
+    selected.clear();
+    currentPage = 1;
+    statusFilter.value = '';
+    updateQueueNavigation();
     scanStatus.textContent = `Found ${res.found} file(s)`;
-    tableTitle.textContent = `Files — ${channel}`;
+    tableTitle.textContent = `Files — ${res.title || channel}`;
     renderTable();
     updateStats();
+    showToast(`Found ${res.found} matching file${res.found === 1 ? '' : 's'}.`);
     log(`Scanned ${channel}: ${res.found} file(s)`);
   } catch (e) {
     scanStatus.textContent = 'Scan failed';
     log('Scan error: ' + e.message);
+    showToast(`Scan failed: ${e.message}`, 'error');
   } finally {
     btnScan.disabled = false;
   }
 });
 
 // ---------- selection helpers ----------
-function visibleRows() {
-  return Array.from(fileTableBody.rows).filter((r) => !r.style.display || r.style.display !== 'none');
-}
-
-function renderTable() {
-  fileTableBody.innerHTML = '';
+function getFilteredRows() {
   const filter = filterInput.value.toLowerCase();
   const statusFilterVal = statusFilter.value;
 
   let rows = [...files];
   if (filter) rows = rows.filter((f) => String(f.filename || '').toLowerCase().includes(filter));
   if (statusFilterVal) rows = rows.filter((f) => f.status === statusFilterVal);
-  rows = sortFiles(rows, sortColumn, sortAsc);
+  return sortFiles(rows, sortColumn, sortAsc);
+}
+
+function renderTable() {
+  fileTableBody.innerHTML = '';
+  const rows = getFilteredRows();
+  const totalPages = Math.ceil(rows.length / pageSize);
+  currentPage = Math.min(Math.max(currentPage, 1), Math.max(totalPages, 1));
+  const start = (currentPage - 1) * pageSize;
+  const pageRows = rows.slice(start, start + pageSize);
   updateSortHeaders();
 
-  if (rows.length === 0) {
+  if (pageRows.length === 0) {
     const emptyRow = document.createElement('tr');
     const emptyCell = document.createElement('td');
     emptyCell.className = 'empty-state';
     emptyCell.colSpan = 7;
-    emptyCell.textContent = files.length
+    emptyCell.textContent = rows.length || files.length
       ? 'No files match these filters.'
       : 'Scan a channel to build your download queue.';
     emptyRow.appendChild(emptyCell);
     fileTableBody.appendChild(emptyRow);
   }
 
-  for (const f of rows) {
+  for (const f of pageRows) {
     const tr = document.createElement('tr');
     const isSelected = selected.has(f.message_id);
     const checked = isSelected ? 'checked' : '';
@@ -462,9 +538,11 @@ function renderTable() {
   }
   selectedCount.textContent = `Selected: ${selected.size} / ${files.length}`;
   queueCountBadge.textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'}`;
-  btnSelectAll.disabled = files.length === 0;
+  btnSelectAll.disabled = pageRows.length === 0;
   btnSelectNone.disabled = selected.size === 0;
-  btnInvert.disabled = files.length === 0;
+  btnInvert.disabled = pageRows.length === 0;
+  btnClearFiles.disabled = downloadRunning || !channelId;
+  renderPagination(rows.length, totalPages, start);
   updateSelectionHeader();
 }
 
@@ -474,6 +552,49 @@ function updateSelectionHeader() {
   selectVisibleFiles.checked = checkboxes.length > 0 && selectedVisible === checkboxes.length;
   selectVisibleFiles.indeterminate = selectedVisible > 0 && selectedVisible < checkboxes.length;
   selectVisibleFiles.disabled = checkboxes.length === 0;
+}
+
+function getPageNumbers(page, totalPages) {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, index) => index + 1);
+  if (page <= 3) return [1, 2, 3, 4, 'ellipsis', totalPages];
+  if (page >= totalPages - 2) return [1, 'ellipsis', totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  return [1, 'ellipsis', page - 1, page, page + 1, 'ellipsis', totalPages];
+}
+
+function renderPagination(totalRows, totalPages, start) {
+  filePagination.classList.toggle('hidden', totalPages <= 1);
+  paginationSummary.textContent = totalRows
+    ? `Showing ${start + 1}–${Math.min(start + pageSize, totalRows)} of ${totalRows}`
+    : 'No files';
+  paginationPrevious.disabled = currentPage <= 1;
+  paginationNext.disabled = currentPage >= totalPages;
+  paginationPages.replaceChildren();
+
+  for (const page of getPageNumbers(currentPage, totalPages)) {
+    if (typeof page !== 'number') {
+      const ellipsis = document.createElement('span');
+      ellipsis.className = 'pagination-ellipsis';
+      ellipsis.setAttribute('aria-hidden', 'true');
+      ellipsis.textContent = '…';
+      paginationPages.appendChild(ellipsis);
+      continue;
+    }
+
+    const button = document.createElement('button');
+    button.className = 'pagination-page';
+    button.type = 'button';
+    button.textContent = page;
+    button.setAttribute('aria-label', `Go to page ${page}`);
+    if (page === currentPage) {
+      button.classList.add('active');
+      button.setAttribute('aria-current', 'page');
+    }
+    button.addEventListener('click', () => {
+      currentPage = page;
+      renderTable();
+    });
+    paginationPages.appendChild(button);
+  }
 }
 
 function updateSortHeaders() {
@@ -506,7 +627,7 @@ selectVisibleFiles.addEventListener('change', () => {
 });
 
 btnSelectAll.addEventListener('click', () => {
-  files.forEach((f) => selected.add(f.message_id));
+  getCurrentPageRows().forEach((f) => selected.add(f.message_id));
   renderTable();
   updateSelectedUI();
 });
@@ -516,21 +637,66 @@ btnSelectNone.addEventListener('click', () => {
   updateSelectedUI();
 });
 btnInvert.addEventListener('click', () => {
-  files.forEach((f) => {
+  getCurrentPageRows().forEach((f) => {
     if (selected.has(f.message_id)) selected.delete(f.message_id); else selected.add(f.message_id);
   });
   renderTable();
   updateSelectedUI();
 });
 
-filterInput.addEventListener('input', renderTable);
+function getCurrentPageRows() {
+  const start = (currentPage - 1) * pageSize;
+  return getFilteredRows().slice(start, start + pageSize);
+}
+
+paginationPrevious.addEventListener('click', () => {
+  if (currentPage > 1) {
+    currentPage--;
+    renderTable();
+  }
+});
+paginationNext.addEventListener('click', () => {
+  const totalPages = Math.ceil(getFilteredRows().length / pageSize);
+  if (currentPage < totalPages) {
+    currentPage++;
+    renderTable();
+  }
+});
+
+btnClearFiles.addEventListener('click', async () => {
+  if (!channelId || downloadRunning) return;
+  const confirmed = window.confirm('Clear the scanned file list for this channel? Downloaded files on disk will not be deleted.');
+  if (!confirmed) return;
+  btnClearFiles.disabled = true;
+  try {
+    await api.clearFiles(channelId);
+    files = [];
+    selected.clear();
+    currentPage = 1;
+    renderTable();
+    updateStats();
+    showToast('Scanned file list cleared.');
+  } catch (error) {
+    showToast(`Could not clear the file list: ${error.message}`, 'error');
+  } finally {
+    btnClearFiles.disabled = downloadRunning || !channelId;
+  }
+});
+
+filterInput.addEventListener('input', () => {
+  currentPage = 1;
+  renderTable();
+});
 statusFilter.addEventListener('change', () => {
+  currentPage = 1;
   updateQueueNavigation();
   renderTable();
 });
 queueNavLinks.forEach((link) => {
   link.addEventListener('click', () => {
+    if (!views.settings.classList.contains('hidden')) show('main');
     statusFilter.value = link.dataset.queueStatus;
+    currentPage = 1;
     updateQueueNavigation();
     renderTable();
   });
@@ -554,6 +720,7 @@ sortHeaders.forEach((button) => {
       sortColumn = column;
       sortAsc = !['size', 'date', 'progress'].includes(column);
     }
+    currentPage = 1;
     renderTable();
   });
 });
@@ -576,6 +743,7 @@ function setDownloadUI(running, paused = false, stopping = false) {
   downloadPaused = paused;
   downloadStopping = stopping;
   btnStart.disabled = running || downloadStarting || selected.size === 0;
+  btnClearFiles.disabled = running || !channelId;
   btnPause.disabled = !running || paused || stopping;
   btnResume.disabled = !running || !paused || stopping;
   btnStop.disabled = !running || stopping;
@@ -591,7 +759,7 @@ let downloadStarting = false;
 
 async function startDownload(ids) {
   if (ids.length === 0 || downloadRunning || downloadStarting) return;
-  const folder = folderInput.value.trim();
+  const folder = sFolder.value.trim();
   if (!folder) {
     log('Choose a download folder before starting.');
     return;
@@ -749,7 +917,10 @@ function updateStats() {
   sidebarCompletedCount.textContent = counts.completed;
   sidebarFailedCount.textContent = counts.failed;
   statDownloaded.textContent = counts.completed;
+  statSelected.textContent = selected.size;
   statFailed.textContent = counts.failed;
+  statFailedChange.textContent = counts.failed ? 'Needs attention' : 'All clear';
+  statFailedSub.textContent = counts.failed ? 'retry failed files' : 'no retries needed';
   statRemaining.textContent = counts.pending + counts.downloading + counts.cancelled;
   statBytes.textContent = formatBytes(bytesDone);
   btnRetryFailed.disabled = downloadRunning || counts.failed === 0;
@@ -763,7 +934,8 @@ async function restoreLastChannel() {
     if (s.lastChannel) {
       channelInput.value = s.lastChannel;
       channelId = s.lastChannelId;
-      files = await api.getFiles(channelId);
+      const fileTypes = (s.fileTypes || 'video,document,photo').split(',').filter(Boolean);
+      files = (await api.getFiles(channelId)).filter((file) => fileTypes.includes(file.file_type));
       tableTitle.textContent = `Files — ${s.lastChannel}`;
       renderTable();
       updateStats();

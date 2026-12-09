@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('tdapi', {
 
   // database
   getFiles: (channelId) => ipcRenderer.invoke('db:getFiles', channelId),
+  clearFiles: (channelId) => ipcRenderer.invoke('db:clearFiles', channelId),
   getStats: (channelId) => ipcRenderer.invoke('db:getStats', channelId),
   setFileStatus: (messageId, status, progress, pathVal, error) =>
     ipcRenderer.invoke('db:setFileStatus', messageId, status, progress, pathVal, error),

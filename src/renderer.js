@@ -41,6 +41,7 @@ const loginError = document.getElementById('loginError');
 
 // main
 const channelInput = document.getElementById('channelInput');
+const channelHistory = document.getElementById('channelHistory');
 const btnScan = document.getElementById('btnScan');
 const scanStatus = document.getElementById('scanStatus');
 const btnSelectAll = document.getElementById('btnSelectAll');
@@ -419,14 +420,53 @@ btnThemeToggle.addEventListener('click', async () => {
   applyTheme(next);
 });
 
-// ---------- scan ----------
-btnScan.addEventListener('click', async () => {
-  const channel = channelInput.value.trim();
-  if (!channel) return;
+// ---------- scanned channels ----------
+function selectedFileTypes() {
   const fileTypes = [];
   if (sTypeVideo.checked) fileTypes.push('video');
   if (sTypeDocument.checked) fileTypes.push('document');
   if (sTypePhoto.checked) fileTypes.push('photo');
+  return fileTypes;
+}
+
+async function refreshChannelHistory(selectedId = channelId) {
+  try {
+    const channels = await api.listChannels();
+    const options = channels.map((channel) => {
+      const label = channel.title || channel.username || `Channel ${channel.id}`;
+      const selected = Number(channel.id) === Number(selectedId) ? ' selected' : '';
+      const username = escapeHtml(channel.username || '');
+      return `<option value="${channel.id}" data-username="${username}"${selected}>${escapeHtml(label)} · ${channel.file_count} file(s)</option>`;
+    });
+    channelHistory.innerHTML =
+      '<option value="">Previously scanned channels…</option>' + options.join('');
+  } catch (e) { /* the picker is a convenience; scanning still works without it */ }
+}
+
+channelHistory.addEventListener('change', async () => {
+  const id = Number(channelHistory.value);
+  if (!id) return;
+  const option = channelHistory.selectedOptions[0];
+  const channel = option?.dataset.username || '';
+  channelId = id;
+  if (channel) channelInput.value = channel;
+  const fileTypes = selectedFileTypes();
+  files = (await api.getFiles(id)).filter((file) => fileTypes.includes(file.file_type));
+  selected.clear();
+  currentPage = 1;
+  statusFilter.value = '';
+  updateQueueNavigation();
+  tableTitle.textContent = `Files — ${channel || option?.textContent || id}`;
+  renderTable();
+  updateStats();
+  refreshChannelHistory(id);
+});
+
+// ---------- scan ----------
+btnScan.addEventListener('click', async () => {
+  const channel = channelInput.value.trim();
+  if (!channel) return;
+  const fileTypes = selectedFileTypes();
   if (fileTypes.length === 0) {
     showToast('Select at least one file type in Settings before scanning.', 'error');
     return;
@@ -449,7 +489,14 @@ btnScan.addEventListener('click', async () => {
     renderTable();
     updateStats();
     showToast(`Found ${res.found} matching file${res.found === 1 ? '' : 's'}.`);
-    log(`Scanned ${channel}: ${res.found} file(s)`);
+    const mediaSummary = Object.entries(res.mediaKinds || {})
+      .map(([kind, total]) => `${kind}: ${total}`)
+      .join(', ');
+    log(
+      `Scanned ${channel}: ${res.found} file(s) from ${res.scanned} message(s), ${res.media} with media` +
+      `${mediaSummary ? ` (${mediaSummary})` : ''}`
+    );
+    await refreshChannelHistory(channelId);
   } catch (e) {
     scanStatus.textContent = 'Scan failed';
     log('Scan error: ' + e.message);
@@ -675,6 +722,7 @@ btnClearFiles.addEventListener('click', async () => {
     currentPage = 1;
     renderTable();
     updateStats();
+    await refreshChannelHistory(channelId);
     showToast('Scanned file list cleared.');
   } catch (error) {
     showToast(`Could not clear the file list: ${error.message}`, 'error');
@@ -768,7 +816,7 @@ async function startDownload(ids) {
   downloadStarting = true;
   btnStart.disabled = true;
   try {
-    const result = await api.download({ messageIds: ids, folder });
+    const result = await api.download({ channelId, messageIds: ids, folder });
     if (!result.ok) throw new Error(result.error || 'Could not start the download queue');
     downloadBatchIds = ids;
     updateOverallProgress();
@@ -941,6 +989,7 @@ async function restoreLastChannel() {
       updateStats();
     }
   } catch (e) { /* ignore */ }
+  await refreshChannelHistory(channelId);
 }
 
 // ---------- misc ----------

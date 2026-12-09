@@ -6,11 +6,12 @@ contextBridge.exposeInMainWorld('tdapi', {
   setSetting: (key, value) => ipcRenderer.invoke('settings:set', key, value),
 
   // database
+  listChannels: () => ipcRenderer.invoke('channels:list'),
   getFiles: (channelId) => ipcRenderer.invoke('db:getFiles', channelId),
   clearFiles: (channelId) => ipcRenderer.invoke('db:clearFiles', channelId),
   getStats: (channelId) => ipcRenderer.invoke('db:getStats', channelId),
-  setFileStatus: (messageId, status, progress, pathVal, error) =>
-    ipcRenderer.invoke('db:setFileStatus', messageId, status, progress, pathVal, error),
+  setFileStatus: (channelId, messageId, status, progress, pathVal, error) =>
+    ipcRenderer.invoke('db:setFileStatus', channelId, messageId, status, progress, pathVal, error),
 
   // dialogs
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),

@@ -1,0 +1,37 @@
+{
+  "name": "tdownloader",
+  "productName": "TDownloader",
+  "version": "1.0.0",
+  "description": "Download Telegram videos, documents and pictures from your own account",
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/styles.css -o ./src/tailwind.css",
+    "prestart": "npm run build:css",
+    "start": "electron .",
+    "predev": "npm run build:css",
+    "dev": "electron .",
+    "test": "node --test",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "keywords": [
+    "electron",
+    "telegram",
+    "downloader"
+  ],
+  "author": "Syber Tek",
+  "license": "MIT",
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "electron": "^31.0.0",
+    "electron-builder": "^25.0.0",
+    "tailwindcss": "^4.3.5"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0",
+    "electron-store": "^8.1.0",
+    "telegram": "^2.26.0"
+  }
+}

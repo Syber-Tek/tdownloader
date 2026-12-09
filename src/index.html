@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TDownloader — Telegram Media Downloader</title>
+  <link rel="stylesheet" href="tailwind.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Global dark / light toggle -->
+    <button id="btnThemeToggle" class="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode">
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+      </svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+      </svg>
+    </button>
+
+    <!-- ============ LOGIN / CONNECT SCREEN ============ -->
+    <section id="view-connect" class="view card">
+      <div class="card-header">
+        <h1>TDownloader</h1>
+        <p>Connect your Telegram account to download videos, documents and pictures.</p>
+      </div>
+
+      <div class="form-group">
+        <label>API ID</label>
+        <input class="input" type="text" id="apiId" placeholder="e.g. 1234567" />
+      </div>
+      <div class="form-group">
+        <label>API Hash</label>
+        <input class="input" type="password" id="apiHash" placeholder="32-character hex string" />
+      </div>
+      <div class="form-group">
+        <label>Phone number</label>
+        <input class="input" type="text" id="phone" placeholder="+1 555 000 1234" />
+      </div>
+
+      <div class="form-actions">
+        <button id="btnConnect" class="btn btn-primary">Connect to Telegram</button>
+      </div>
+
+      <div id="connectError" class="error-msg"></div>
+      <div id="connectHint" class="hint">
+        Get your API ID and Hash at <a href="https://my.telegram.org" target="_blank">my.telegram.org</a>
+      </div>
+    </section>
+
+    <!-- ============ LOGIN STEP (phone / code / 2FA) ============ -->
+    <section id="view-login" class="view card hidden">
+      <div class="card-header">
+        <h2>Log in to Telegram</h2>
+        <p id="loginStep">We&rsquo;ve sent a code to your phone.</p>
+      </div>
+
+      <div class="form-group">
+        <label>Login code</label>
+        <input class="input" type="text" id="loginCode" placeholder="12345" maxlength="5" />
+      </div>
+      <div class="form-group hidden" id="group2fa">
+        <label>Two-step password</label>
+        <input class="input" type="password" id="loginPassword" placeholder="Your 2FA password" />
+      </div>
+
+      <div class="form-actions">
+        <button id="btnResend" class="btn btn-outline">Resend code</button>
+        <button id="btnLogin" class="btn btn-primary">Sign in</button>
+      </div>
+
+      <div id="loginError" class="error-msg"></div>
+    </section>
+
+    <!-- ============ MAIN WINDOW ============ -->
+    <section id="view-main" class="view main-layout hidden">
+      <aside class="app-sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-mark">T</div>
+          <div class="brand-text">
+            <div class="app-title">TDownloader</div>
+            <div id="statusLine" class="app-subtitle">Telegram: not connected</div>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="File status filters">
+          <div class="sidebar-section-label">LIBRARY</div>
+          <button class="sidebar-nav-link active" type="button" data-queue-status="">
+            <svg class="sidebar-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+            <span>All files</span><span id="sidebarAllCount" class="sidebar-count">0</span>
+          </button>
+          <button class="sidebar-nav-link" type="button" data-queue-status="downloading">
+            <svg class="sidebar-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-2.34-5.66L20 7.5" /><path d="M20 3v4.5h-4.5" /></svg>
+            <span>In progress</span><span id="sidebarDownloadingCount" class="sidebar-count">0</span>
+          </button>
+          <button class="sidebar-nav-link" type="button" data-queue-status="completed">
+            <svg class="sidebar-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></svg>
+            <span>Completed</span><span id="sidebarCompletedCount" class="sidebar-count">0</span>
+          </button>
+          <button class="sidebar-nav-link" type="button" data-queue-status="failed">
+            <svg class="sidebar-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg>
+            <span>Failed</span><span id="sidebarFailedCount" class="sidebar-count">0</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-tools">
+          <section class="panel card bg-base-200 border-base-300 shadow-sm">
+            <h3 class="panel-title">Channel</h3>
+            <div class="input-row">
+              <input class="input" type="text" id="channelInput" placeholder="@channel_username" />
+              <button id="btnScan" class="btn btn-primary">Scan Channel</button>
+            </div>
+            <div id="scanStatus" class="small muted"></div>
+          </section>
+
+          <section class="panel card bg-base-200 border-base-300 shadow-sm">
+            <h3 class="panel-title">Download folder</h3>
+            <div class="input-row">
+              <input class="input" type="text" id="folderInput" placeholder="Choose a folder…" readonly />
+              <button id="btnBrowse" class="btn btn-outline">Browse…</button>
+            </div>
+          </section>
+
+          <section class="panel card bg-base-200 border-base-300 shadow-sm">
+            <h3 class="panel-title">File selection</h3>
+            <div class="btn-row">
+              <button id="btnSelectAll" class="btn btn-outline small">Select All</button>
+              <button id="btnSelectNone" class="btn btn-outline small">None</button>
+              <button id="btnInvert" class="btn btn-outline small">Invert</button>
+              <button id="btnRetryFailed" class="btn btn-outline small danger">Retry Failed</button>
+            </div>
+            <div class="input-row">
+              <input class="input" type="text" id="filterInput" placeholder="Filter by filename…" />
+            </div>
+            <div class="small muted" id="selectedCount">Selected: 0 / 0</div>
+          </section>
+
+        </div>
+
+        <div class="sidebar-footer">
+          <button id="btnSettings" class="sidebar-footer-button" type="button">
+            <svg class="sidebar-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1a1.7 1.7 0 0 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 0 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 0 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 0 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 0 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 0 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 0 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 0 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9Z" /></svg>
+            Settings
+          </button>
+          <button id="btnDisconnect" class="sidebar-footer-button" type="button">
+            <svg class="sidebar-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg>
+            Disconnect
+          </button>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="app-header">
+          <div class="workspace-heading">
+            <span class="workspace-kicker">TELEGRAM DOWNLOADS</span>
+            <div class="workspace-title-row">
+              <h1 id="tableTitle" class="workspace-title">Files</h1>
+              <span id="queueCountBadge" class="badge badge-outline">0 files</span>
+            </div>
+          </div>
+          <div class="workspace-description">Select media and manage your download queue.</div>
+        </header>
+
+        <main class="workspace-content col col-right">
+          <section class="panel card bg-base-200 border-base-300 shadow-sm full-height file-table-panel">
+            <div class="panel-toolbar">
+              <div class="toolbar-caption">FILE QUEUE</div>
+              <div class="toolbar-right">
+                <label class="sort-label" for="statusFilter">Show</label>
+                <select class="select" id="statusFilter">
+                  <option value="">All files</option>
+                  <option value="pending">Pending</option>
+                  <option value="downloading">Downloading</option>
+                  <option value="completed">Completed</option>
+                  <option value="failed">Failed</option>
+                  <option value="skipped">Skipped</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="table table-zebra" id="fileTable" aria-label="Scanned Telegram files">
+                <thead>
+                  <tr>
+                      <th class="select-column" aria-label="Selection"></th>
+                      <th><button class="table-sort" type="button" data-sort="name" aria-sort="none">File name <span class="sort-indicator"></span></button></th>
+                      <th><button class="table-sort" type="button" data-sort="size" aria-sort="none">Size <span class="sort-indicator"></span></button></th>
+                      <th><button class="table-sort" type="button" data-sort="date" aria-sort="none">Date <span class="sort-indicator"></span></button></th>
+                      <th><button class="table-sort" type="button" data-sort="type" aria-sort="none">Type <span class="sort-indicator"></span></button></th>
+                      <th><button class="table-sort" type="button" data-sort="status" aria-sort="ascending">Status <span class="sort-indicator"></span></button></th>
+                      <th><button class="table-sort" type="button" data-sort="progress" aria-sort="none">Progress <span class="sort-indicator"></span></button></th>
+                  </tr>
+                </thead>
+                <tbody id="fileTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Download controls -->
+          <section class="panel card bg-base-200 border-base-300 shadow-sm dl-controls">
+            <div class="btn-row">
+              <button id="btnStart" class="btn btn-success" disabled>
+                <svg class="icon iconly-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <g transform="translate(2 3)">
+                    <path d="M12.041.5H0" transform="translate(10.622 .395) rotate(90)" />
+                    <path d="M0 0 2.928 2.916 0 5.832" transform="translate(13.038 9.508) rotate(90)" />
+                    <path d="M0,4.617V3.684A3.684,3.684,0,0,1,3.685,0H8.569a3.675,3.675,0,0,1,3.675,3.675v11.14A3.685,3.685,0,0,1,8.559,18.5H3.674A3.675,3.675,0,0,1,0,14.825v-.942" transform="translate(19.372 5.128) rotate(90)" />
+                  </g>
+                </svg>
+                Start downloads
+              </button>
+              <button id="btnPause" class="btn btn-outline small" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></svg>
+                Pause
+              </button>
+              <button id="btnResume" class="btn btn-outline small" disabled>
+                <svg class="icon iconly-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <g transform="translate(2 2)">
+                    <path d="M10 0A10 10 0 1 1 0 10 10 10 0 0 1 10 0Z" />
+                    <path d="M5.16,3.969A14.915,14.915,0,0,1,1.432,6.512a3.983,3.983,0,0,1-.664.214.5.5,0,0,1-.459-.27,5.24,5.24,0,0,1-.166-.689A16.6,16.6,0,0,1,0,3.364,15.624,15.624,0,0,1,.158.879C.186.723.268.364.292.306A.5.5,0,0,1,.518.06.494.494,0,0,1,.768,0a3.49,3.49,0,0,1,.575.178A14.782,14.782,0,0,1,5.15,2.746c.068.073.255.269.286.309a.5.5,0,0,1,.011.6C5.414,3.7,5.223,3.9,5.16,3.969Z" transform="translate(7.89 6.498)" />
+                  </g>
+                </svg>
+                Resume
+              </button>
+              <button id="btnStop" class="btn btn-error btn-sm" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
+                Stop
+              </button>
+              <span id="pausedTag" class="paused-tag" role="status">PAUSED</span>
+            </div>
+            <div class="progress-group">
+              <div class="progress-label"><strong>Overall progress</strong> <span id="overallText">Ready · 0 of 0 files</span></div>
+              <progress id="overallBar" value="0" max="100" aria-label="Overall download progress"></progress>
+            </div>
+            <div class="progress-group">
+              <div class="progress-label"><strong>Current file:</strong> <span id="currentText">-</span></div>
+              <progress id="currentBar" value="0" max="100" aria-label="Current file download progress"></progress>
+              <div class="progress-meta">
+                <span id="speedText"></span>
+                <span id="etaText"></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Log -->
+          <section class="panel card bg-base-200 border-base-300 shadow-sm log-panel">
+            <div class="panel-header-row">
+              <h3 class="panel-title">Log</h3>
+              <button id="btnClearLog" class="btn btn-outline small">Clear</button>
+            </div>
+            <div id="logView" class="log-view"></div>
+          </section>
+        </main>
+      </div>
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section id="view-settings" class="view card hidden">
+      <div class="card-header">
+        <h2>Settings</h2>
+        <p>Your Telegram API ID and Hash are stored only on this computer.</p>
+      </div>
+
+      <div class="form-group">
+        <label>API ID</label>
+        <input class="input" type="text" id="sApiId" />
+      </div>
+      <div class="form-group">
+        <label>API Hash</label>
+        <input class="input" type="password" id="sApiHash" />
+      </div>
+      <div class="form-group">
+        <label>Download folder</label>
+        <div class="input-row">
+          <input class="input" type="text" id="sFolder" placeholder="Choose a folder…" readonly />
+          <button id="sBtnBrowse" class="btn btn-outline small">Browse…</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Concurrent downloads</label>
+        <select class="select" id="sConcurrency">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+        <span class="hint">Files downloaded at the same time</span>
+      </div>
+      <div class="form-group">
+        <label>Connections per file</label>
+        <span class="hint">Splits large files into parallel ranges (IDM-style)</span>
+        <select class="select" id="sConnections">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="4">4</option>
+          <option value="8">8</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Automatic retries</label>
+        <select class="select" id="sRetries">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="5">5</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>File types to find</label>
+        <div class="checkbox-row">
+          <label><input class="checkbox checkbox-primary" type="checkbox" id="sTypeVideo" checked /> Videos</label>
+          <label><input class="checkbox checkbox-primary" type="checkbox" id="sTypeDocument" checked /> Documents</label>
+          <label><input class="checkbox checkbox-primary" type="checkbox" id="sTypePhoto" checked /> Pictures</label>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Theme</label>
+        <select class="select" id="sTheme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="system">System</option>
+        </select>
+        <span class="hint">Applies to the whole window, including the title bar</span>
+      </div>
+
+      <div class="form-actions">
+        <button id="btnBackToMain" class="btn btn-outline">Back</button>
+        <button id="btnSaveSettings" class="btn btn-primary">Save</button>
+        <button id="btnTestConnection" class="btn btn-outline">Test Connection</button>
+      </div>
+      <div id="settingsStatus" class="small muted"></div>
+    </section>
+  </div>
+
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>

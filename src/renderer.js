@@ -59,6 +59,12 @@ const tableTitle = document.getElementById('tableTitle');
 const queueCountBadge = document.getElementById('queueCountBadge');
 const sortHeaders = document.querySelectorAll('.table-sort');
 const statusFilter = document.getElementById('statusFilter');
+const queueNavLinks = document.querySelectorAll('.sidebar-nav-link[data-queue-status]');
+const sidebarAllCount = document.getElementById('sidebarAllCount');
+const sidebarDownloadingCount = document.getElementById('sidebarDownloadingCount');
+const sidebarCompletedCount = document.getElementById('sidebarCompletedCount');
+const sidebarFailedCount = document.getElementById('sidebarFailedCount');
+const selectVisibleFiles = document.getElementById('selectVisibleFiles');
 
 // download controls
 const btnStart = document.getElementById('btnStart');
@@ -131,8 +137,7 @@ async function initTheme() {
   if (!['dark', 'light', 'system'].includes(mode)) mode = 'dark';
   try {
     const cur = await api.getTheme();
-    // A saved local preference wins; otherwise follow the main process.
-    if (!saved && cur && cur.themeMode) mode = cur.themeMode;
+    if (cur && cur.themeMode) mode = cur.themeMode;
   } catch (e) { /* main may not be ready yet; localStorage wins */ }
   applyTheme(mode);
 
@@ -457,6 +462,18 @@ function renderTable() {
   }
   selectedCount.textContent = `Selected: ${selected.size} / ${files.length}`;
   queueCountBadge.textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'}`;
+  btnSelectAll.disabled = files.length === 0;
+  btnSelectNone.disabled = selected.size === 0;
+  btnInvert.disabled = files.length === 0;
+  updateSelectionHeader();
+}
+
+function updateSelectionHeader() {
+  const checkboxes = fileTableBody.querySelectorAll('input[type="checkbox"][data-id]');
+  const selectedVisible = Array.from(checkboxes).filter((checkbox) => selected.has(Number(checkbox.dataset.id))).length;
+  selectVisibleFiles.checked = checkboxes.length > 0 && selectedVisible === checkboxes.length;
+  selectVisibleFiles.indeterminate = selectedVisible > 0 && selectedVisible < checkboxes.length;
+  selectVisibleFiles.disabled = checkboxes.length === 0;
 }
 
 function updateSortHeaders() {
@@ -475,6 +492,17 @@ fileTableBody.addEventListener('change', (e) => {
     e.target.closest('tr').classList.toggle('selected-row', e.target.checked);
     updateSelectedUI();
   }
+});
+
+selectVisibleFiles.addEventListener('change', () => {
+  const visibleIds = Array.from(fileTableBody.querySelectorAll('input[type="checkbox"][data-id]'))
+    .map((checkbox) => Number(checkbox.dataset.id));
+  visibleIds.forEach((id) => {
+    if (selectVisibleFiles.checked) selected.add(id);
+    else selected.delete(id);
+  });
+  renderTable();
+  updateSelectedUI();
 });
 
 btnSelectAll.addEventListener('click', () => {
@@ -496,7 +524,26 @@ btnInvert.addEventListener('click', () => {
 });
 
 filterInput.addEventListener('input', renderTable);
-statusFilter.addEventListener('change', renderTable);
+statusFilter.addEventListener('change', () => {
+  updateQueueNavigation();
+  renderTable();
+});
+queueNavLinks.forEach((link) => {
+  link.addEventListener('click', () => {
+    statusFilter.value = link.dataset.queueStatus;
+    updateQueueNavigation();
+    renderTable();
+  });
+});
+
+function updateQueueNavigation() {
+  queueNavLinks.forEach((link) => {
+    const active = link.dataset.queueStatus === statusFilter.value;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+}
 
 sortHeaders.forEach((button) => {
   button.addEventListener('click', () => {
@@ -520,6 +567,7 @@ function updateSelectedUI() {
   selectedCount.textContent = `Selected: ${selected.size} / ${files.length}`;
   statSelected.textContent = selected.size;
   btnStart.disabled = downloadRunning || downloadStarting || selected.size === 0;
+  updateSelectionHeader();
 }
 
 // ---------- download ----------
@@ -531,7 +579,7 @@ function setDownloadUI(running, paused = false, stopping = false) {
   btnPause.disabled = !running || paused || stopping;
   btnResume.disabled = !running || !paused || stopping;
   btnStop.disabled = !running || stopping;
-  btnRetryFailed.disabled = running;
+  btnRetryFailed.disabled = running || !files.some((file) => file.status === 'failed');
   pausedTag.textContent = stopping ? 'STOPPING…' : 'PAUSED';
   pausedTag.style.display = paused || stopping ? 'inline-flex' : 'none';
   pausedTag.classList.toggle('stopping-tag', stopping);
@@ -696,10 +744,15 @@ function updateStats() {
   }
   const found = Object.values(counts).reduce((a, b) => a + b, 0);
   statFound.textContent = found;
+  sidebarAllCount.textContent = files.length;
+  sidebarDownloadingCount.textContent = counts.downloading;
+  sidebarCompletedCount.textContent = counts.completed;
+  sidebarFailedCount.textContent = counts.failed;
   statDownloaded.textContent = counts.completed;
   statFailed.textContent = counts.failed;
   statRemaining.textContent = counts.pending + counts.downloading + counts.cancelled;
   statBytes.textContent = formatBytes(bytesDone);
+  btnRetryFailed.disabled = downloadRunning || counts.failed === 0;
   updateOverallProgress();
 }
 

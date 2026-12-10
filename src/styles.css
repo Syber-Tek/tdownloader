@@ -826,6 +826,25 @@ a:hover { text-decoration: underline; }
 }
 .input-row input { flex: 1; }
 
+.channel-history {
+  width: 100%;
+  min-height: 36px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.channel-history:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
 .btn-row {
   display: flex;
   gap: 8px;

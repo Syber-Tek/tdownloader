@@ -34,8 +34,8 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS files (
-    message_id INTEGER PRIMARY KEY,
-    channel_id INTEGER,
+    message_id INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
     filename TEXT,
     file_size INTEGER,
     file_type TEXT,
@@ -44,6 +44,7 @@ db.exec(`
     status TEXT DEFAULT 'pending',
     progress INTEGER DEFAULT 0,
     local_path TEXT,
+    PRIMARY KEY (channel_id, message_id),
     FOREIGN KEY(channel_id) REFERENCES channels(id)
   );
 
@@ -56,6 +57,45 @@ db.exec(`
     error TEXT
   );
 `);
+
+// Older builds used a global message_id primary key. Telegram message IDs are
+// only unique per chat, so a second channel's scan collided with the first.
+function migrateFilesPrimaryKey() {
+  const pkColumns = db
+    .prepare('PRAGMA table_info(files)')
+    .all()
+    .filter((column) => column.pk > 0)
+    .sort((a, b) => a.pk - b.pk)
+    .map((column) => column.name);
+  if (pkColumns.length === 2) return; // already (channel_id, message_id)
+
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE files_migrated (
+        message_id INTEGER NOT NULL,
+        channel_id INTEGER NOT NULL,
+        filename TEXT,
+        file_size INTEGER,
+        file_type TEXT,
+        mime_type TEXT,
+        message_date TEXT,
+        status TEXT DEFAULT 'pending',
+        progress INTEGER DEFAULT 0,
+        local_path TEXT,
+        PRIMARY KEY (channel_id, message_id),
+        FOREIGN KEY(channel_id) REFERENCES channels(id)
+      );
+      INSERT INTO files_migrated
+        (message_id, channel_id, filename, file_size, file_type, mime_type, message_date, status, progress, local_path)
+      SELECT message_id, channel_id, filename, file_size, file_type, mime_type, message_date, status, progress, local_path
+      FROM files
+      WHERE channel_id IS NOT NULL;
+      DROP TABLE files;
+      ALTER TABLE files_migrated RENAME TO files;
+    `);
+  })();
+}
+migrateFilesPrimaryKey();
 
 const SETTINGS_KEYS = [
   'apiId', 'apiHash', 'phone',
@@ -119,7 +159,7 @@ function upsertFile(channelId, file) {
   db.prepare(
     `INSERT INTO files (message_id, channel_id, filename, file_size, file_type, mime_type, message_date, status)
      VALUES (@message_id, @channel_id, @filename, @file_size, @file_type, @mime_type, @message_date, 'pending')
-     ON CONFLICT(message_id) DO UPDATE SET
+     ON CONFLICT(channel_id, message_id) DO UPDATE SET
        filename=excluded.filename,
        file_size=excluded.file_size,
        file_type=excluded.file_type,
@@ -201,6 +241,16 @@ ipcMain.handle('settings:set', (_, key, value) => {
 });
 
 // ---- IPC: database (files / stats) ----
+ipcMain.handle('channels:list', () => {
+  return db
+    .prepare(
+      `SELECT c.id, c.title, c.username, c.scanned_at,
+              (SELECT COUNT(*) FROM files f WHERE f.channel_id = c.id) AS file_count
+       FROM channels c
+       ORDER BY c.scanned_at DESC`
+    )
+    .all();
+});
 ipcMain.handle('db:getFiles', (_, channelId) => {
   return db
     .prepare('SELECT * FROM files WHERE channel_id = ? ORDER BY filename COLLATE NOCASE')
@@ -228,10 +278,16 @@ ipcMain.handle('db:getStats', (_, channelId) => {
   }
   return stats;
 });
-ipcMain.handle('db:setFileStatus', (_, messageId, status, progress, pathVal, error) => {
+ipcMain.handle('db:setFileStatus', (_, channelId, messageId, status, progress, pathVal, error) => {
   db.prepare(
-    'UPDATE files SET status = @status, progress = @progress, local_path = @local_path WHERE message_id = @message_id'
-  ).run({ status, progress: progress || 0, local_path: pathVal || null, message_id: messageId });
+    'UPDATE files SET status = @status, progress = @progress, local_path = @local_path WHERE channel_id = @channel_id AND message_id = @message_id'
+  ).run({
+    status,
+    progress: progress || 0,
+    local_path: pathVal || null,
+    channel_id: channelId,
+    message_id: messageId,
+  });
   return { ok: true };
 });
 
@@ -425,10 +481,17 @@ ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
   store.set('lastChannelId', channelId);
 
   let count = 0;
+  let scanned = 0;
+  let mediaCount = 0;
+  const mediaKinds = {};
 
   for await (const message of client.iterMessages(entity)) {
+    scanned++;
     const media = message.media;
     if (!media) continue;
+    mediaCount++;
+    const mediaKind = media.className || media.constructor?.name || 'Unknown media';
+    mediaKinds[mediaKind] = (mediaKinds[mediaKind] || 0) + 1;
 
     let type = null;
     let size = 0;
@@ -450,11 +513,11 @@ ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
     } else if (message.document) {
       const doc = message.document;
       const mimeType = doc.mime_type || '';
-      type = getTelegramDocumentType(doc);
-      if (type === 'audio' || !wanted.has(type)) continue;
+      fileName = getTelegramDocumentFilename(doc, `file_${message.id}`);
+      type = getTelegramDocumentType(doc, fileName);
+      if (!wanted.has(type)) continue;
       size = Number(doc.size) || 0;
       mime = mimeType;
-      fileName = getTelegramDocumentFilename(doc, `file_${message.id}`);
     } else {
       continue;
     }
@@ -470,7 +533,16 @@ ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
     count++;
   }
 
-  return { ok: true, channelId, channel: channelRef, title: entity.title || channelRef, found: count };
+  return {
+    ok: true,
+    channelId,
+    channel: channelRef,
+    title: entity.title || channelRef,
+    found: count,
+    scanned,
+    media: mediaCount,
+    mediaKinds,
+  };
 });
 
 function sanitizeFilename(name) {
@@ -509,9 +581,12 @@ async function removePartialFile(filePath) {
   }
 }
 
-ipcMain.handle('telegram:download', async (_, { messageIds, folder }) => {
+ipcMain.handle('telegram:download', async (_, { channelId, messageIds, folder }) => {
   if (!client) throw new Error('Telegram client not connected');
   if (downloadRunning) return { ok: false, error: 'A download is already running' };
+  if (!Number.isSafeInteger(Number(channelId)) || Number(channelId) < 1) {
+    return { ok: false, error: 'Scan a channel before downloading its files' };
+  }
   if (!Array.isArray(messageIds) || messageIds.length === 0) {
     return { ok: false, error: 'Select at least one file to download' };
   }
@@ -521,9 +596,9 @@ ipcMain.handle('telegram:download', async (_, { messageIds, folder }) => {
       `SELECT files.*, channels.username AS channel_username
        FROM files
        JOIN channels ON channels.id = files.channel_id
-       WHERE files.message_id IN (${messageIds.map(() => '?').join(',')})`
+       WHERE files.channel_id = ? AND files.message_id IN (${messageIds.map(() => '?').join(',')})`
     )
-    .all(messageIds);
+    .all(Number(channelId), ...messageIds);
   if (rows.length === 0) {
     downloadRunning = false;
     return { ok: false, error: 'No matching files were found in the download queue' };
@@ -577,8 +652,8 @@ async function runDownloadQueue(queue, folder, retries, concurrency) {
         await downloadOne(file, folder, retries);
       } catch (error) {
         console.error(`Download failed for ${file.filename}:`, error);
-        db.prepare('UPDATE files SET status = ? WHERE message_id = ?')
-          .run(downloadStop ? 'cancelled' : 'failed', file.message_id);
+        db.prepare('UPDATE files SET status = ? WHERE channel_id = ? AND message_id = ?')
+          .run(downloadStop ? 'cancelled' : 'failed', file.channel_id, file.message_id);
         notifyRenderer(
           file.message_id,
           downloadStop ? 'cancelled' : 'failed',
@@ -627,7 +702,13 @@ ipcMain.handle('telegram:status', () => ({
 }));
 
 async function downloadOne(file, folder, retries) {
-  const { message_id: messageId, filename, file_size: fileSize, channel_username: channel } = file;
+  const {
+    message_id: messageId,
+    channel_id: channelId,
+    filename,
+    file_size: fileSize,
+    channel_username: channel,
+  } = file;
   const outPath = uniquePath(folder, sanitizeFilename(filename));
   const partialPath = `${outPath}.part`;
 
@@ -641,8 +722,8 @@ async function downloadOne(file, folder, retries) {
           throw new Error('Download stopped');
         }
 
-        db.prepare('UPDATE files SET status = @status, progress = 0 WHERE message_id = @id')
-          .run({ status: 'downloading', id: messageId });
+        db.prepare('UPDATE files SET status = @status, progress = 0 WHERE channel_id = @channel AND message_id = @id')
+          .run({ status: 'downloading', channel: channelId, id: messageId });
         notifyRenderer(messageId, 'downloading', 0);
 
         const entity = await client.getEntity(channel);
@@ -664,8 +745,8 @@ async function downloadOne(file, folder, retries) {
             db.prepare(
               `UPDATE files
                SET progress = @p, file_size = CASE WHEN @size > 0 THEN @size ELSE file_size END
-               WHERE message_id = @id`
-            ).run({ p: pct, size: totalBytes, id: messageId });
+               WHERE channel_id = @channel AND message_id = @id`
+            ).run({ p: pct, size: totalBytes, channel: channelId, id: messageId });
             notifyRenderer(messageId, 'downloading', pct, currentBytes, totalBytes);
           },
         });
@@ -686,21 +767,21 @@ async function downloadOne(file, folder, retries) {
     }
 
     if (downloadStop && !completed) {
-      db.prepare('UPDATE files SET status = ?, progress = 0 WHERE message_id = ?')
-        .run('cancelled', messageId);
+      db.prepare('UPDATE files SET status = ?, progress = 0 WHERE channel_id = ? AND message_id = ?')
+        .run('cancelled', channelId, messageId);
       notifyRenderer(messageId, 'cancelled', 0);
       return;
     }
 
     if (!completed) {
-      db.prepare('UPDATE files SET status = @status WHERE message_id = @id')
-        .run({ status: 'failed', id: messageId });
+      db.prepare('UPDATE files SET status = @status WHERE channel_id = @channel AND message_id = @id')
+        .run({ status: 'failed', channel: channelId, id: messageId });
       notifyRenderer(messageId, 'failed', 0, 0, 0, String(lastError || 'Download failed'));
       return;
     }
 
-    db.prepare('UPDATE files SET status = @status, progress = 100, local_path = @p WHERE message_id = @id')
-      .run({ status: 'completed', p: outPath, id: messageId });
+    db.prepare('UPDATE files SET status = @status, progress = 100, local_path = @p WHERE channel_id = @channel AND message_id = @id')
+      .run({ status: 'completed', p: outPath, channel: channelId, id: messageId });
     notifyRenderer(messageId, 'completed', 100, Number(fileSize) || 0, Number(fileSize) || 0);
   } finally {
     reservedDownloadPaths.delete(outPath);

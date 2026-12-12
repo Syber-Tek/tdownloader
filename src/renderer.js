@@ -127,7 +127,6 @@ let downloadPaused = false;
 let downloadStopping = false;
 let downloadBatchIds = [];
 let themeMode = 'dark';
-let updaterState = { state: 'idle' };
 let sortColumn = 'status';
 let sortAsc = true;
 let currentPage = 1;
@@ -282,7 +281,6 @@ async function saveSettings() {
 }
 
 function renderUpdateStatus(status) {
-  updaterState = status;
   btnDownloadUpdate.classList.toggle('hidden', status.state !== 'available');
   btnInstallUpdate.classList.toggle('hidden', status.state !== 'downloaded');
   btnCheckUpdates.disabled = ['checking', 'downloading', 'downloaded'].includes(status.state);

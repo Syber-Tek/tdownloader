@@ -16,6 +16,15 @@
     "dist": "electron-builder"
   },
   "build": {
+    "appId": "com.electron.tdownloader",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Syber-Tek",
+        "repo": "tdownloader",
+        "releaseType": "release"
+      }
+    ],
     "win": {
       "icon": "assets/icon.ico",
       "target": "nsis"
@@ -51,6 +60,7 @@
   "dependencies": {
     "better-sqlite3": "^11.0.0",
     "electron-store": "^8.1.0",
+    "electron-updater": "^6.8.11",
     "telegram": "^2.26.0"
   }
 }

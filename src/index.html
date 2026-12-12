@@ -415,6 +415,30 @@
               </div>
               <div id="settingsStatus" class="small muted"></div>
             </section>
+
+            <section class="settings-system-grid" aria-label="Updates and background downloads">
+              <section class="settings-form-panel card">
+                <div class="settings-section-heading">
+                  <h2>Application updates</h2>
+                  <p>Check GitHub for the latest TDownloader version and install it here.</p>
+                </div>
+                <div class="settings-update-controls">
+                  <button id="btnCheckUpdates" class="btn btn-outline" type="button">Check for updates</button>
+                  <button id="btnDownloadUpdate" class="btn btn-primary hidden" type="button">Download update</button>
+                  <button id="btnInstallUpdate" class="btn btn-primary hidden" type="button">Restart and install</button>
+                  <span id="appVersion" class="small muted"></span>
+                </div>
+                <div id="updateStatus" class="small muted" role="status" aria-live="polite"></div>
+              </section>
+
+              <section class="settings-form-panel card">
+                <div class="settings-section-heading">
+                  <h2>Background downloads</h2>
+                  <p>Downloads continue if you close the window while files are downloading. TDownloader stays available in the system tray.</p>
+                </div>
+                <p class="settings-background-note">Open TDownloader from the tray icon to manage the queue. Stop active downloads before choosing Quit.</p>
+              </section>
+            </section>
           </div>
         </section>
       </div>

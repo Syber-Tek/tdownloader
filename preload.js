@@ -4,6 +4,10 @@ contextBridge.exposeInMainWorld('tdapi', {
   // settings
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSetting: (key, value) => ipcRenderer.invoke('settings:set', key, value),
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updates:download'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
 
   // database
   listChannels: () => ipcRenderer.invoke('channels:list'),
@@ -35,6 +39,7 @@ contextBridge.exposeInMainWorld('tdapi', {
   offDownloadEvent: (cb) => ipcRenderer.removeListener('download:event', (_, e) => cb(e)),
   onDownloadState: (cb) => ipcRenderer.on('download:state', (_, e) => cb(e)),
   offDownloadState: (cb) => ipcRenderer.removeListener('download:state', (_, e) => cb(e)),
+  onUpdateStatus: (cb) => ipcRenderer.on('updates:status', (_, e) => cb(e)),
 
   // theme
   getTheme: () => ipcRenderer.invoke('theme:get'),

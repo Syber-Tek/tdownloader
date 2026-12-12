@@ -25,6 +25,11 @@ const btnThemeToggle = document.getElementById('btnThemeToggle');
 const btnSaveSettings = document.getElementById('btnSaveSettings');
 const btnTestConnection = document.getElementById('btnTestConnection');
 const settingsStatus = document.getElementById('settingsStatus');
+const btnCheckUpdates = document.getElementById('btnCheckUpdates');
+const btnDownloadUpdate = document.getElementById('btnDownloadUpdate');
+const btnInstallUpdate = document.getElementById('btnInstallUpdate');
+const appVersion = document.getElementById('appVersion');
+const updateStatus = document.getElementById('updateStatus');
 
 // connect form
 const iApiId = document.getElementById('apiId');
@@ -122,6 +127,7 @@ let downloadPaused = false;
 let downloadStopping = false;
 let downloadBatchIds = [];
 let themeMode = 'dark';
+let updaterState = { state: 'idle' };
 let sortColumn = 'status';
 let sortAsc = true;
 let currentPage = 1;
@@ -275,6 +281,33 @@ async function saveSettings() {
   setTimeout(() => { settingsStatus.textContent = ''; }, 2000);
 }
 
+function renderUpdateStatus(status) {
+  updaterState = status;
+  btnDownloadUpdate.classList.toggle('hidden', status.state !== 'available');
+  btnInstallUpdate.classList.toggle('hidden', status.state !== 'downloaded');
+  btnCheckUpdates.disabled = ['checking', 'downloading', 'downloaded'].includes(status.state);
+
+  if (status.state === 'checking') {
+    updateStatus.textContent = 'Checking GitHub for updates…';
+  } else if (status.state === 'available') {
+    updateStatus.textContent = `Version ${status.version} is available.`;
+  } else if (status.state === 'not-available') {
+    updateStatus.textContent = 'You’re up to date.';
+  } else if (status.state === 'downloading') {
+    updateStatus.textContent = `Downloading update… ${status.percent || 0}%`;
+  } else if (status.state === 'downloaded') {
+    updateStatus.textContent = `Version ${status.version} is ready to install.`;
+  } else if (status.state === 'development') {
+    updateStatus.textContent = 'Update checks are available in the installed app.';
+  } else if (status.state === 'error') {
+    updateStatus.textContent = status.message || 'Could not check for updates.';
+  } else if (status.state === 'installing') {
+    updateStatus.textContent = 'Restarting TDownloader to install the update…';
+  } else {
+    updateStatus.textContent = '';
+  }
+}
+
 // ---------- connect / login ----------
 async function finishTelegramLogin(user) {
   statusLine.textContent = 'Telegram: Connected';
@@ -376,6 +409,41 @@ btnDisconnect.addEventListener('click', async () => {
 
 // ---------- settings view wiring ----------
 btnSettings.addEventListener('click', () => { loadSettings(); show('settings'); });
+api.getAppVersion()
+  .then((version) => { appVersion.textContent = `Current version ${version}`; })
+  .catch((error) => { updateStatus.textContent = `Could not read app version: ${error.message}`; });
+
+api.onUpdateStatus(renderUpdateStatus);
+btnCheckUpdates.addEventListener('click', async () => {
+  renderUpdateStatus({ state: 'checking' });
+  try {
+    renderUpdateStatus(await api.checkForUpdates());
+  } catch (error) {
+    renderUpdateStatus({ state: 'error', message: error.message });
+  }
+});
+btnDownloadUpdate.addEventListener('click', async () => {
+  btnDownloadUpdate.disabled = true;
+  renderUpdateStatus({ state: 'downloading', percent: 0 });
+  try {
+    await api.downloadUpdate();
+  } catch (error) {
+    renderUpdateStatus({ state: 'error', message: error.message });
+  } finally {
+    btnDownloadUpdate.disabled = false;
+  }
+});
+btnInstallUpdate.addEventListener('click', async () => {
+  btnInstallUpdate.disabled = true;
+  renderUpdateStatus({ state: 'installing' });
+  try {
+    await api.installUpdate();
+  } catch (error) {
+    renderUpdateStatus({ state: 'error', message: error.message });
+    btnInstallUpdate.disabled = false;
+  }
+});
+
 btnSaveSettings.addEventListener('click', async () => {
   try {
     await saveSettings();

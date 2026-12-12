@@ -49,6 +49,7 @@
 | Telegram client | [GramJS](https://github.com/gram-js/gramjs) (`telegram` npm package) |
 | Local database | [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) |
 | Settings storage | [electron-store](https://github.com/sindresorhus/electron-store) |
+| In-app updates | [electron-updater](https://www.electron.build/auto-update) via GitHub Releases |
 | UI | HTML, CSS, vanilla JavaScript, [Tailwind CSS](https://tailwindcss.com/) + [daisyUI](https://daisyui.com/) |
 | Packaging | [electron-builder](https://www.electron.build/) (NSIS installer) |
 

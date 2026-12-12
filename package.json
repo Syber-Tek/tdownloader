@@ -1,7 +1,7 @@
 {
   "name": "tdownloader",
   "productName": "TDownloader",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Download Telegram videos, documents and pictures from your own account",
   "main": "main.js",
   "type": "module",

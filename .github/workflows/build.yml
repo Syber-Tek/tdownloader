@@ -56,7 +56,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TDownloader-Windows-Installer
-          path: dist/TDownloader-Setup-*.exe
+          path: |
+            dist/TDownloader-Setup-*.exe
+            dist/TDownloader-Setup-*.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 7
 
@@ -79,5 +82,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: artifacts/TDownloader-Setup-*.exe
+          files: |
+            artifacts/TDownloader-Setup-*.exe
+            artifacts/TDownloader-Setup-*.exe.blockmap
+            artifacts/latest.yml
           fail_on_unmatched_files: true

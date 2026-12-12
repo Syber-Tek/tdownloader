@@ -1,15 +1,29 @@
-import { app, BrowserWindow, ipcMain, dialog, nativeTheme } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  nativeTheme,
+  Menu,
+  Tray,
+  Notification,
+  nativeImage,
+} from 'electron';
 import Store from 'electron-store';
 import Database from 'better-sqlite3';
 import { Api, TelegramClient } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
+import { autoUpdater } from 'electron-updater';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { normalizeTelegramPhone } from './src/phone.js';
 import { getTelegramDocumentFilename, getTelegramDocumentType } from './src/telegram-media.js';
+import { formatQueueNotification } from './src/download-summary.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+if (process.platform === 'win32') app.setAppUserModelId('com.electron.tdownloader');
 
 // ---- Persistent settings (API id/hash, folder, preferences) ----
 const store = new Store();
@@ -105,6 +119,8 @@ const SETTINGS_KEYS = [
 
 // ---- Window ----
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
 
 function createWindow() {
   const theme = NATIVE_THEME[getEffectiveTheme()];
@@ -125,20 +141,77 @@ function createWindow() {
   if (fs.existsSync(iconPath)) winOpts.icon = iconPath;
 
   mainWindow = new BrowserWindow(winOpts);
+  mainWindow.on('close', (event) => {
+    if (downloadRunning && !isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
 
   mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
   mainWindow.once('ready-to-show', () => mainWindow.show());
   // mainWindow.webContents.openDevTools(); // uncomment while developing
 }
 
-app.whenReady().then(createWindow);
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const imagePath = path.join(__dirname, 'assets', 'icon.png');
+  tray.setToolTip(downloadRunning ? 'TDownloader — downloads running' : 'TDownloader');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {
+      label: downloadRunning ? `Downloads running (${activeCount} active, ${queuedCount} queued)` : 'TDownloader',
+      enabled: false,
+    },
+    { type: 'separator' },
+    { label: 'Open TDownloader', click: showMainWindow },
+    { type: 'separator' },
+    {
+      label: 'Quit',
+      enabled: !downloadRunning,
+      click: () => app.quit(),
+    },
+  ]));
+  if (fs.existsSync(imagePath)) {
+    tray.setImage(nativeImage.createFromPath(imagePath).resize({ width: 16, height: 16 }));
+  }
+}
+
+function createTray() {
+  const imagePath = path.join(__dirname, 'assets', 'icon.png');
+  if (!fs.existsSync(imagePath)) return;
+  tray = new Tray(nativeImage.createFromPath(imagePath).resize({ width: 16, height: 16 }));
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+  updateTrayMenu();
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  createTray();
+  configureAutoUpdater();
+});
 
 app.on('window-all-closed', () => {
+  if (downloadRunning) return;
   if (process.platform !== 'darwin') app.quit();
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  showMainWindow();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
 });
 
 // ---- Helpers ----
@@ -237,6 +310,75 @@ ipcMain.handle('settings:get', () => {
 });
 ipcMain.handle('settings:set', (_, key, value) => {
   store.set(key, value);
+  return { ok: true };
+});
+ipcMain.handle('app:version', () => app.getVersion());
+
+let updateAvailable = false;
+let updateDownloaded = false;
+let updateCheckRunning = false;
+
+function sendUpdateStatus(status) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('updates:status', status);
+}
+
+function configureAutoUpdater() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+
+  autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }));
+  autoUpdater.on('update-available', (info) => {
+    updateAvailable = true;
+    updateDownloaded = false;
+    sendUpdateStatus({ state: 'available', version: info.version });
+  });
+  autoUpdater.on('update-not-available', (info) => {
+    updateAvailable = false;
+    sendUpdateStatus({ state: 'not-available', version: info.version });
+  });
+  autoUpdater.on('download-progress', (progress) => {
+    sendUpdateStatus({ state: 'downloading', percent: Math.round(progress.percent) });
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    updateDownloaded = true;
+    sendUpdateStatus({ state: 'downloaded', version: info.version });
+  });
+  autoUpdater.on('error', (error) => {
+    sendUpdateStatus({ state: 'error', message: error.message || 'Update check failed.' });
+  });
+}
+
+ipcMain.handle('updates:check', async () => {
+  if (!app.isPackaged) return { state: 'development' };
+  if (updateCheckRunning) return { state: 'checking' };
+  updateCheckRunning = true;
+  try {
+    const result = await autoUpdater.checkForUpdates();
+    const status = result?.isUpdateAvailable
+      ? { state: 'available', version: result.updateInfo.version }
+      : { state: 'not-available', version: result?.updateInfo?.version };
+    sendUpdateStatus(status);
+    return status;
+  } catch (error) {
+    sendUpdateStatus({ state: 'error', message: error.message || 'Could not check for updates.' });
+    throw error;
+  } finally {
+    updateCheckRunning = false;
+  }
+});
+
+ipcMain.handle('updates:download', async () => {
+  if (!app.isPackaged) throw new Error('Updates are available only in the installed app.');
+  if (!updateAvailable) throw new Error('Check for an update before downloading it.');
+  await autoUpdater.downloadUpdate();
+  return { ok: true };
+});
+
+ipcMain.handle('updates:install', () => {
+  if (!updateDownloaded) throw new Error('Download an update before installing it.');
+  autoUpdater.quitAndInstall();
   return { ok: true };
 });
 
@@ -454,15 +596,17 @@ async function waitForDownloadGate() {
 }
 
 function notifyDownloadState(error) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('download:state', {
-    running: downloadRunning,
-    paused: downloadPaused,
-    stopping: downloadRunning && downloadStop,
-    active: activeCount,
-    queued: queuedCount,
-    error,
-  });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('download:state', {
+      running: downloadRunning,
+      paused: downloadPaused,
+      stopping: downloadRunning && downloadStop,
+      active: activeCount,
+      queued: queuedCount,
+      error,
+    });
+  }
+  updateTrayMenu();
 }
 
 ipcMain.handle('telegram:scan', async (_, { channel, fileTypes }) => {
@@ -627,6 +771,8 @@ ipcMain.handle('telegram:download', async (_, { channelId, messageIds, folder })
       notifyDownloadState(error.message || String(error));
     })
     .finally(() => {
+      const wasStopped = downloadStop;
+      notifyQueueFinished(rows, wasStopped);
       downloadRunning = false;
       downloadPaused = false;
       downloadStop = false;
@@ -672,6 +818,39 @@ async function runDownloadQueue(queue, folder, retries, concurrency) {
   const results = await Promise.allSettled(workers);
   const failedWorker = results.find((result) => result.status === 'rejected');
   if (failedWorker) throw failedWorker.reason;
+}
+
+function notifyQueueFinished(rows, wasStopped) {
+  if (rows.length === 0) return;
+  if (!Notification.isSupported()) {
+    console.warn('Download completion notifications are not supported on this system.');
+    return;
+  }
+  try {
+    const channelId = rows[0].channel_id;
+    const messageIds = rows.map((row) => row.message_id);
+    const counts = db.prepare(
+      `SELECT status, COUNT(*) AS count
+       FROM files
+       WHERE channel_id = ? AND message_id IN (${messageIds.map(() => '?').join(',')})
+       GROUP BY status`
+    ).all(channelId, ...messageIds);
+    const summary = { completed: 0, failed: 0, cancelled: 0, pending: 0 };
+    for (const row of counts) {
+      if (Object.hasOwn(summary, row.status)) summary[row.status] = row.count;
+    }
+
+    const { title, body } = formatQueueNotification(summary, wasStopped);
+    const notification = new Notification({
+      title,
+      body,
+      icon: path.join(__dirname, 'assets', 'icon.png'),
+    });
+    notification.on('click', showMainWindow);
+    notification.show();
+  } catch (error) {
+    console.error('Could not send the download completion notification:', error);
+  }
 }
 
 ipcMain.handle('telegram:pause', () => {

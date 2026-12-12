@@ -34,6 +34,8 @@
 - **Batch downloads** — select a page, select all, invert selection, retry failed files or clear the list.
 - **Controllable transfer queue** — start, pause, resume and stop downloads, with configurable concurrency and automatic retries.
 - **Live progress** — per-file progress, overall progress, speed and ETA.
+- **Background downloads** — close the window during an active queue to keep downloads running in the system tray; get a Windows notification when the queue finishes.
+- **In-app updates** — check GitHub Releases from Settings, download an available update and restart to install it.
 - **Persistent history** — scan results and download state are stored in a local SQLite database, so nothing is lost between launches.
 - **Light, dark or system appearance** across the whole app.
 
@@ -83,7 +85,9 @@ Your credentials and session stay on your computer.
 1. Paste a channel username (for example `@channel_username`) and click **Scan Channel**.
 2. Pick files in the table, then click **Start** to queue them.
 3. Use **Pause**, **Resume** or **Stop** to control the transfer. Failed files can be retried from the toolbar.
-4. Choose the download folder in **Settings**.
+4. Choose the download folder in **Settings**. Use **Check for updates** there to install new releases.
+
+Closing the window during an active download hides TDownloader in the system tray instead of stopping the queue. Open the tray menu to return to the app; the **Quit** option stays disabled until downloads stop. A Windows notification summarizes the queue when it finishes.
 
 ### Where data is stored
 

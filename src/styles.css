@@ -889,7 +889,6 @@ a:hover { text-decoration: underline; }
 #view-settings.hidden { display: none; }
 .settings-page-inner {
   width: min(100%, 980px);
-  min-height: 100%;
   margin: 0 auto;
   padding: 24px 24px 32px;
   container-type: inline-size;

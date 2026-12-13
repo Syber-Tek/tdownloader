@@ -23,7 +23,9 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
 
-![TDownloader main window](assets/screenshot.png)
+![TDownloader main window — Dark mode](assets/screenshot-dark.png)
+
+![TDownloader main window — Light mode](assets/screenshot-light.png)
 
 ## Features
 

@@ -892,6 +892,7 @@ a:hover { text-decoration: underline; }
   min-height: 100%;
   margin: 0 auto;
   padding: 24px 24px 32px;
+  container-type: inline-size;
 }
 .settings-page-header {
   display: flex;
@@ -1621,6 +1622,18 @@ strong { color: var(--text); }
 @media (max-height: 700px) {
   #view-connect,
   #view-login { max-height: calc(100vh - 24px); }
+}
+
+/* Settings responds to the space it actually has, not just the window width,
+   because the sidebar steals ~260px on wide layouts. */
+@container (max-width: 640px) {
+  #view-settings .settings-grid { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+  #view-settings .settings-wide { grid-column: auto; }
+  .settings-system-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 400px) {
+  #view-settings .checkbox-row { grid-template-columns: minmax(0, 1fr); }
+  .appearance-options { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Overview, pagination, notifications, and compact sidebar activity */

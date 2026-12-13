@@ -28,8 +28,8 @@
 ## Features
 
 - **Sign in with your own account** — uses the official Telegram API (`api_id` / `api_hash`) with phone, login code and optional two-step verification.
-- **Scan any channel you can access** — browse a channel's history and collect videos, documents and pictures into a local library.
-- **Choose what to find** — filter scans by file type (video, document, photo).
+- **Scan any channel you can access** — browse a channel's history and collect videos, documents and pictures into a local library. Previously scanned channels are remembered and can be reopened from the channel picker on the main screen.
+- **Choose what to find** — filter scans by file type (video, document, photo); `.mkv` and other video formats sent as generic documents are detected automatically.
 - **Powerful file list** — search, sort by name/size/date/type/status/progress, filter by status and page through large channels.
 - **Batch downloads** — select a page, select all, invert selection, retry failed files or clear the list.
 - **Controllable transfer queue** — start, pause, resume and stop downloads, with configurable concurrency and automatic retries.
@@ -114,7 +114,7 @@ Everything is local to your machine:
 npm run dist
 ```
 
-The installer is written to `dist/TDownloader-Setup-<version>.exe`. It allows choosing the installation directory and optionally creates desktop and Start Menu shortcuts.
+The installer is written to `dist/TDownloader-Setup-<version>.exe`. Running a newer installer upgrades the existing installation in place and creates desktop and Start Menu shortcuts.
 
 Pushing a tag such as `v1.0.0` triggers the GitHub Actions workflow in [`.github/workflows/build.yml`](.github/workflows/build.yml), which runs the tests, builds the installer on Windows and publishes it as a GitHub release.
 

@@ -23,9 +23,11 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
 
-![TDownloader main window — Dark mode](assets/screenshot-dark.png)
-
-![TDownloader main window — Light mode](assets/screenshot-light.png)
+| Dark | Light |
+| --- | --- |
+| ![Connect screen, dark mode](assets/screenshot-connect.png) | ![Connect screen, light mode](assets/screenshot-connect-light.png) |
+| ![Main window, dark mode](assets/screenshot-main.png) | ![Main window, light mode](assets/screenshot-main-light.png) |
+| ![Settings, dark mode](assets/screenshot-settings.png) | ![Settings, light mode](assets/screenshot-settings-light.png) |
 
 ## Features
 
@@ -39,9 +41,7 @@
 - **Background downloads** — close the window during an active queue to keep downloads running in the system tray; get a Windows notification when the queue finishes.
 - **In-app updates** — check GitHub Releases from Settings, download an available update and restart to install it.
 - **Persistent history** — scan results and download state are stored in a local SQLite database, so nothing is lost between launches.
-- **Light, dark or system appearance** across the whole app.
-
-![TDownloader settings](assets/screenshot-settings.png)
+- **Light, dark or system appearance** across the whole app, switchable from the toggle in the top-right corner.
 
 ## Tech stack
 
